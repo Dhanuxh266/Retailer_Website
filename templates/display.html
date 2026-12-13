@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0c0d0f" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>FreshMart. — Live Product &amp; Order Display</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/css/theme.css" />
+</head>
+<body class="display-shell">
+  <div class="display-canvas">
+    <header class="top-header">
+      <div style="display: flex; align-items: center; gap: 14px;">
+        <div style="width: 44px; height: 44px; border-radius: 14px; background: var(--bg-sidebar); color: var(--accent-lime); display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 18px;">
+          F.
+        </div>
+        <div>
+          <h1 style="margin: 0; font-size: 26px; font-weight: 700; letter-spacing: -0.02em;" id="displayShopName">FreshMart.</h1>
+          <div class="header-sub">
+            <span class="live-pulse"></span>
+            <span>Live Product Availability &amp; Counter Status</span>
+          </div>
+        </div>
+      </div>
+
+      <div style="display: flex; align-items: center; gap: 12px;">
+        <div class="bento-card bento-cream" style="padding: 10px 18px; border-radius: 16px;">
+          <span style="font-size: 12px; font-weight: 700;">5 Orders = 10% OFF Stamp Card</span>
+        </div>
+        <div class="bento-card" style="padding: 10px 16px; border-radius: 16px;">
+          <span class="tabular" id="displayClock" style="font-size: 14px; font-weight: 700;">--:--</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Live Order Ticker -->
+    <section class="bento-card" style="background: var(--bg-sidebar); color: #ffffff; padding: 18px 22px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+        <div class="card-label" style="color: var(--accent-lime);">Live Order Board</div>
+        <div style="font-size: 12px; color: var(--ink-on-dark-muted);">Updates in real time</div>
+      </div>
+      <div id="liveOrderTicker" style="display: flex; flex-wrap: wrap; gap: 10px;"></div>
+    </section>
+
+    <!-- Live Products Grid -->
+    <section>
+      <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 14px;">
+        <h2 class="card-title">Today's Live Shelf</h2>
+        <span class="card-label" id="displayProductCount">0 items</span>
+      </div>
+      <div id="displayProductsGrid" class="products-grid"></div>
+    </section>
+  </div>
+
+  <script src="/static/js/display.js"></script>
+</body>
+</html>

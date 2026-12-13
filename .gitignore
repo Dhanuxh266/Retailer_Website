@@ -1,0 +1,8 @@
+.env
+.secret_key
+.vercel/
+__pycache__/
+*.pyc
+shop.db
+shop.db-shm
+shop.db-wal

@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0c0d0f" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>FreshMart. — Admin Counter &amp; Auto-Print POS</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/css/theme.css" />
+</head>
+<body>
+  <div class="app-shell" id="adminShell">
+    <!-- Obsidian Admin Sidebar -->
+    <aside class="sidebar">
+      <div>
+        <div class="brand-mark">
+          <span class="brand-title" id="adminBrandName">FreshMart.</span>
+          <span class="brand-dot" id="sseIndicatorDot" title="Live SSE Stream"></span>
+        </div>
+
+        <nav class="nav-list" aria-label="Admin Navigation">
+          <button class="nav-item active" data-view="live">
+            <span class="nav-item-left">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+              Live Orders
+            </span>
+            <span class="nav-badge" id="pendingOrdersBadge">0</span>
+          </button>
+
+          <button class="nav-item" data-view="products">
+            <span class="nav-item-left">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
+              Products &amp; Stock
+            </span>
+          </button>
+
+          <button class="nav-item" data-view="bills">
+            <span class="nav-item-left">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+              Print Queue
+            </span>
+          </button>
+
+          <button class="nav-item" data-view="settings">
+            <span class="nav-item-left">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.82 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+              Settings
+            </span>
+          </button>
+        </nav>
+      </div>
+
+      <div class="sidebar-bottom">
+        <div class="sidebar-glass-card">
+          <div class="sparkle">&#10022;</div>
+          <div class="sidebar-glass-title">
+            Live Counter Screen<br />Product &amp; Order Board
+          </div>
+          <a href="/display" target="_blank" rel="noopener noreferrer" class="sidebar-pill-btn" style="text-decoration: none;">
+            Open Display &rsaquo;
+          </a>
+        </div>
+
+        <div class="sidebar-profile">
+          <div class="avatar-circle">POS</div>
+          <div class="profile-meta">
+            <div class="profile-name">Shopkeeper Desk</div>
+            <div class="profile-sub">Non-Login Counter Mode</div>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Admin Alabaster Canvas -->
+    <main class="main-canvas">
+      <header class="top-header">
+        <div class="header-greeting">
+          <h1>Counter Terminal</h1>
+          <div class="header-sub">
+            <span class="live-pulse"></span>
+            <span id="streamStatusText">Real-Time Orders &amp; Auto-Print Active</span>
+          </div>
+        </div>
+
+        <div class="header-actions" style="flex-wrap: wrap;">
+          <div class="bento-stone" style="display: inline-flex; align-items: center; gap: 10px; padding: 7px 14px; border-radius: 14px;">
+            <span style="font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase;">Auto-Print Bill</span>
+            <button type="button" class="ios-switch on" id="autoPrintSwitch" role="switch" aria-checked="true"></button>
+          </div>
+
+          <div class="bento-stone" style="display: inline-flex; align-items: center; gap: 10px; padding: 7px 14px; border-radius: 14px;">
+            <span style="font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase;">Bell Sound</span>
+            <button type="button" class="ios-switch on" id="soundSwitch" role="switch" aria-checked="true"></button>
+          </div>
+
+          <a href="/display" target="_blank" rel="noopener noreferrer" class="btn-dark" style="text-decoration: none; padding: 10px 16px; font-size: 12px;">
+            Live Product Screen
+          </a>
+        </div>
+      </header>
+
+      <!-- LIVE ORDERS VIEW -->
+      <section class="view-panel active" id="view-live">
+        <!-- Bento Analytics Row matching Reference -->
+        <div class="overview-grid" style="margin-bottom: 20px;">
+          <div class="bento-card bento-iridescent" style="display: flex; flex-direction: column; justify-content: space-between;">
+            <div class="card-label">Gross Sales</div>
+            <div class="stat-number tabular" id="statRevenue">₹0.00</div>
+            <div style="font-size: 11px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--ink-secondary);" id="statRevenueSub">
+              0 confirmed orders
+            </div>
+          </div>
+
+          <div class="bento-card" style="display: flex; align-items: center; justify-content: space-between; gap: 16px;">
+            <div>
+              <div class="card-label">Order Mix</div>
+              <div style="margin-top: 10px; display: flex; flex-direction: column; gap: 6px; font-size: 12px; font-weight: 600;">
+                <span><span style="color: #7fa82b;">&bull;</span> Razorpay: <span class="tabular" id="mixRzp">0</span></span>
+                <span><span style="color: #65aba3;">&bull;</span> Cash (COD): <span class="tabular" id="mixCod">0</span></span>
+                <span><span style="color: #b77aa3;">&bull;</span> Stamp 10% Used: <span class="tabular" id="mixStamps">0</span></span>
+              </div>
+            </div>
+            <svg width="112" height="112" viewBox="0 0 112 112" aria-label="Payment mix">
+              <circle cx="56" cy="56" r="44" fill="none" stroke="#eae8e1" stroke-width="10" />
+              <circle id="mixRingRzp" cx="56" cy="56" r="44" fill="none" stroke="#c4e16b" stroke-width="10" stroke-linecap="round"
+                      stroke-dasharray="276.46" stroke-dashoffset="276.46" transform="rotate(-90 56 56)"
+                      style="transition: stroke-dashoffset 0.5s cubic-bezier(0.22, 1, 0.36, 1);" />
+              <circle cx="56" cy="56" r="31" fill="none" stroke="#f2f0ea" stroke-width="8" />
+              <circle id="mixRingCod" cx="56" cy="56" r="31" fill="none" stroke="#95c9c3" stroke-width="8" stroke-linecap="round"
+                      stroke-dasharray="194.78" stroke-dashoffset="194.78" transform="rotate(-90 56 56)"
+                      style="transition: stroke-dashoffset 0.5s cubic-bezier(0.22, 1, 0.36, 1);" />
+              <text x="56" y="61" text-anchor="middle" font-size="16" font-weight="700" fill="#141414" id="mixTotalCenter">0</text>
+            </svg>
+          </div>
+
+          <div class="bento-card bento-cream" style="display: flex; flex-direction: column; justify-content: space-between;">
+            <div style="display: flex; justify-content: space-between; align-items: baseline;">
+              <div>
+                <div class="card-label">Out / Delivered</div>
+                <div class="stat-number tabular" style="margin-top: 6px;" id="statFulfillmentPct">0%</div>
+              </div>
+              <span class="status-badge" style="background: #141414; color: #c4e16b;" id="statOutCount">0 Out Now</span>
+            </div>
+            <div class="progress-track-wrap">
+              <div class="progress-track">
+                <div class="progress-pointer" id="adminFulfillPointer" style="left: 0%;"></div>
+              </div>
+              <div class="progress-scale">
+                <span>PLACED</span>
+                <span>OUT FOR DELIVERY</span>
+                <span>100%</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Order Filter Pills -->
+        <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px;">
+          <div class="chip-row" id="orderFilterChips">
+            <button class="chip active" data-status-filter="active">Active Queue</button>
+            <button class="chip" data-status-filter="all">All Orders</button>
+            <button class="chip" data-status-filter="out_for_delivery">Out for Delivery</button>
+            <button class="chip" data-status-filter="delivered">Delivered</button>
+          </div>
+          <button class="btn-soft" id="refreshAdminBtn">Refresh Now</button>
+        </div>
+
+        <div id="adminOrdersGrid" style="display: grid; gap: 14px;"></div>
+      </section>
+
+      <!-- PRODUCTS & LIVE STOCK VIEW -->
+      <section class="view-panel" id="view-products">
+        <div class="bento-card" style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 18px;">
+          <div>
+            <div class="card-label">Live Inventory Sync</div>
+            <h2 class="card-title" style="margin-top: 4px;">Products &amp; Live Display Board</h2>
+          </div>
+          <button class="btn-dark" id="addProductModalBtn">+ Add New Product</button>
+        </div>
+
+        <div id="adminProductsGrid" class="products-grid"></div>
+      </section>
+
+      <!-- PRINT QUEUE VIEW -->
+      <section class="view-panel" id="view-bills">
+        <div class="bento-card bento-sand" style="margin-bottom: 18px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
+          <div>
+            <div class="card-label">Thermal 80mm &amp; A4 Ready</div>
+            <h2 class="card-title" style="margin-top: 4px;">Bill Auto-Print Log</h2>
+            <p style="margin: 6px 0 0; font-size: 13px; color: var(--ink-secondary);">
+              New confirmed orders automatically trigger your browser/thermal printer when Auto-Print is ON.
+              Tip: Launch Chrome with <code>--kiosk-printing</code> for zero-click silent counter printing.
+            </p>
+          </div>
+          <button class="btn-dark" id="testPrintBtn">Print Sample Bill</button>
+        </div>
+
+        <div id="printLogList" style="display: grid; gap: 10px;"></div>
+      </section>
+
+      <!-- SETTINGS VIEW -->
+      <section class="view-panel" id="view-settings">
+        <div class="bento-card" style="max-width: 720px;">
+          <div class="card-label">Shop &amp; Payment Configuration</div>
+          <h2 class="card-title" style="margin: 4px 0 18px;">Counter Settings</h2>
+
+          <form id="settingsForm" style="display: grid; gap: 14px;">
+            <div class="grid-2">
+              <div class="field">
+                <label for="setShopName">Shop Name</label>
+                <input class="input" id="setShopName" type="text" maxlength="60" />
+              </div>
+              <div class="field">
+                <label for="setShopPhone">Shop Phone</label>
+                <input class="input" id="setShopPhone" type="text" maxlength="30" />
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="setShopTagline">Tagline</label>
+              <input class="input" id="setShopTagline" type="text" maxlength="100" />
+            </div>
+
+            <div class="grid-2-wide">
+              <div class="field">
+                <label for="setShopAddress">Address (Printed on Bills)</label>
+                <input class="input" id="setShopAddress" type="text" maxlength="180" />
+              </div>
+              <div class="field">
+                <label for="setGst">GSTIN (Optional)</label>
+                <input class="input" id="setGst" type="text" maxlength="30" />
+              </div>
+            </div>
+
+            <div class="grid-2">
+              <div class="field">
+                <label for="setDeliveryFee">Delivery Fee (₹)</label>
+                <input class="input" id="setDeliveryFee" type="number" min="0" step="1" />
+              </div>
+              <div class="field">
+                <label for="setFreeThreshold">Free Delivery Above (₹)</label>
+                <input class="input" id="setFreeThreshold" type="number" min="0" step="1" />
+              </div>
+            </div>
+
+            <div class="bento-card bento-cream" style="padding: 16px;">
+              <div class="card-label">Razorpay Online Payments</div>
+              <p style="margin: 4px 0 12px; font-size: 12px; color: var(--ink-secondary);">
+                Leave blank to run in <strong>Free Sandbox Demo Mode</strong>. Add your Razorpay Test or Live keys to process real UPI/Card payments.
+              </p>
+              <div class="grid-2">
+                <div class="field">
+                  <label for="setRzpId">Razorpay Key ID</label>
+                  <input class="input" id="setRzpId" type="text" placeholder="rzp_test_..." />
+                </div>
+                <div class="field">
+                  <label for="setRzpSecret">Razorpay Key Secret</label>
+                  <input class="input" id="setRzpSecret" type="password" placeholder="Enter new secret or leave blank" />
+                </div>
+              </div>
+            </div>
+
+            <div class="bento-card bento-stone" style="padding: 16px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px;">
+                <div>
+                  <div style="font-size: 13px; font-weight: 700;">Optional Counter PIN Lock</div>
+                  <div style="font-size: 12px; color: var(--ink-secondary);">Disabled by default so Admin opens as a non-login page.</div>
+                </div>
+                <button type="button" class="ios-switch" id="pinEnabledSwitch"></button>
+              </div>
+              <div class="field" id="pinInputWrap" style="margin-top: 10px; display: none;">
+                <label for="setAdminPin">Set 4+ Digit PIN</label>
+                <input class="input" id="setAdminPin" type="password" minlength="4" maxlength="20" placeholder="Enter PIN to protect /admin" />
+              </div>
+            </div>
+
+            <button type="submit" class="btn-dark" style="justify-self: start; padding: 13px 28px;">
+              Save Settings
+            </button>
+          </form>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Mobile Admin Bar -->
+  <nav class="mobile-tabbar" aria-label="Admin Mobile Navigation">
+    <button class="mobile-tab-btn active" data-view="live">Live</button>
+    <button class="mobile-tab-btn" data-view="products">Products</button>
+    <button class="mobile-tab-btn" data-view="bills">Print</button>
+    <button class="mobile-tab-btn" data-view="settings">Settings</button>
+  </nav>
+
+  <!-- Modal & Backdrop -->
+  <div class="sheet-backdrop" id="adminBackdrop"></div>
+  <div class="modal-center" id="adminModal">
+    <div class="modal-card" id="adminModalCard"></div>
+  </div>
+
+  <!-- Thermal / A4 Print Root (only visible during @media print) -->
+  <div id="printReceiptRoot" class="print-receipt-root"></div>
+
+  <div class="toast-stack" id="toastStack"></div>
+
+  <script src="/static/js/admin.js"></script>
+</body>
+</html>
