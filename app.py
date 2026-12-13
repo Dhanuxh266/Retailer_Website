@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 import requests
+import psycopg
 from dotenv import load_dotenv
 from flask import Flask, Response, jsonify, render_template, request, session, stream_with_context
 
@@ -43,9 +44,34 @@ app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 app.config["SESSION_COOKIE_SECURE"] = bool(os.environ.get("VERCEL"))
 
 
+def format_db_error(exc: Exception) -> str:
+    """Return a safe, actionable message for Postgres connection errors."""
+    msg = str(exc)
+    if "supabase.co" in msg and ("resolve host" in msg or "getaddrinfo" in msg or "Network is unreachable" in msg):
+        return (
+            "Cannot reach Supabase Direct host (db.*.supabase.co is IPv6-only). "
+            "In Supabase -> Connect, switch to 'Transaction pooler' (port 6543, *.pooler.supabase.com) "
+            "and update DATABASE_URL."
+        )
+    return f"Database connection failed: {msg}"
+
+
 @app.before_request
 def ensure_db_ready():
-    init_db()
+    if request.path.startswith("/api/") and request.path != "/api/health":
+        init_db()
+
+
+@app.errorhandler(psycopg.OperationalError)
+def handle_pg_error(exc: psycopg.OperationalError):
+    return jsonify({"error": format_db_error(exc)}), 503
+
+
+@app.errorhandler(RuntimeError)
+def handle_runtime_error(exc: RuntimeError):
+    if "DATABASE_URL" in str(exc):
+        return jsonify({"error": str(exc)}), 503
+    raise exc
 
 ORDER_STATUSES = ("placed", "preparing", "out_for_delivery", "delivered", "cancelled")
 CATEGORIES = ("Fruits", "Vegetables", "Dairy", "Bakery", "Pantry", "Beverages")
@@ -311,9 +337,18 @@ def display_page():
 
 @app.route("/api/health")
 def health_check():
+    db_ok = True
+    db_err = ""
+    try:
+        init_db()
+    except Exception as exc:
+        db_ok = False
+        db_err = format_db_error(exc)
     return jsonify(
         {
-            "status": "ok",
+            "status": "ok" if db_ok else "degraded",
+            "db_connected": db_ok,
+            "db_error": db_err or None,
             "time": utc_now_iso(),
             "db_backend": "supabase-postgres",
             "realtime_mode": "poll" if IS_SERVERLESS else "sse",
