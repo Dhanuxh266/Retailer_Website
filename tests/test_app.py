@@ -477,6 +477,20 @@ class FreshMartTestCase(unittest.TestCase):
         from api.index import app as vercel_app
 
         self.assertIsNotNone(vercel_app)
+        vc = vercel_app.test_client()
+
+        # Verify trailing slashes, aliases, and Vercel rewritten /api/index paths never 404
+        for path in ("/admin/", "/display/", "/api/index", "/index.html", "/customer"):
+            self.assertEqual(vc.get(path).status_code, 200, f"{path} returned unexpected status")
+
+        # Verify Vercel X-Vercel-Original-Path middleware restoration
+        admin_via_rewrite = vc.get("/api/index", headers={"X-Vercel-Original-Path": "/admin"})
+        self.assertEqual(admin_via_rewrite.status_code, 200)
+        self.assertIn("Counter Terminal", admin_via_rewrite.get_data(as_text=True))
+
+        self.assertEqual(vc.get("/favicon.ico").status_code, 204)
+        self.assertEqual(vc.get("/api/does-not-exist").status_code, 404)
+
         health = self.client.get("/api/health").get_json()
         self.assertEqual(health["db_backend"], "supabase-postgres")
 

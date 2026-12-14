@@ -36,8 +36,14 @@ from security import (  # noqa: E402
 )
 
 IS_SERVERLESS = bool(os.environ.get("VERCEL") or os.environ.get("AWS_LAMBDA_FUNCTION_NAME"))
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
-app = Flask(__name__, static_folder="static", template_folder="templates")
+app = Flask(
+    __name__,
+    static_folder=os.path.join(BASE_DIR, "static"),
+    template_folder=os.path.join(BASE_DIR, "templates"),
+)
+app.url_map.strict_slashes = False
 app.config["SECRET_KEY"] = load_or_create_secret_key()
 app.config["SESSION_COOKIE_HTTPONLY"] = True
 app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
@@ -318,10 +324,28 @@ def require_csrf_json():
 # -----------------------------
 
 
+@app.errorhandler(404)
+def handle_not_found(_exc):
+    if request.path.startswith("/api/"):
+        return jsonify({"error": "API endpoint not found."}), 404
+    get_csrf_token()
+    return render_template("customer.html"), 200
+
+
 @app.route("/")
+@app.route("/index.html")
+@app.route("/customer")
+@app.route("/store")
+@app.route("/api/index")
+@app.route("/api/index.py")
 def customer_page():
     get_csrf_token()
     return render_template("customer.html")
+
+
+@app.route("/favicon.ico")
+def favicon():
+    return ("", 204)
 
 
 @app.route("/admin")
