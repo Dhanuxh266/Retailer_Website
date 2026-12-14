@@ -186,16 +186,43 @@
 
       <!-- PRINT QUEUE VIEW -->
       <section class="view-panel" id="view-bills">
-        <div class="bento-card bento-sand" style="margin-bottom: 18px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
+        <div class="bento-card bento-sand" style="margin-bottom: 16px; display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
           <div>
-            <div class="card-label">Thermal 80mm &amp; A4 Ready</div>
-            <h2 class="card-title" style="margin-top: 4px;">Bill Auto-Print Log</h2>
+            <div class="card-label">Thermal 80mm &amp; Windows Spooler</div>
+            <h2 class="card-title" style="margin-top: 4px;">Bill Auto-Print &amp; Printer Services</h2>
             <p style="margin: 6px 0 0; font-size: 13px; color: var(--ink-secondary);">
-              New confirmed orders automatically trigger your browser/thermal printer when Auto-Print is ON.
-              Tip: Launch Chrome with <code>--kiosk-printing</code> for zero-click silent counter printing.
+              New internet orders automatically print when Auto-Print is ON. Choose your Windows counter printer below for silent background printing.
             </p>
           </div>
-          <button class="btn-dark" id="testPrintBtn">Print Sample Bill</button>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <button class="btn-soft" id="testNativePrintBtn">Test Windows Printer</button>
+            <button class="btn-dark" id="testPrintBtn">Browser Print Preview</button>
+          </div>
+        </div>
+
+        <div class="bento-card" style="margin-bottom: 18px;">
+          <div class="grid-2">
+            <div class="field">
+              <label for="printerSelect">Windows Counter Printer</label>
+              <select class="input" id="printerSelect">
+                <option value="">System Default Printer</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="printModeSelect">Auto-Print Method</label>
+              <select class="input" id="printModeSelect">
+                <option value="native_silent">Silent Windows Spooler (No Popup)</option>
+                <option value="browser_dialog">Browser Print Dialog</option>
+              </select>
+            </div>
+          </div>
+          <div style="margin-top: 12px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
+            <span style="font-size: 12px; color: var(--ink-secondary);" id="printerStatusHint">Detecting installed Windows printers...</span>
+            <div style="display: flex; gap: 8px;">
+              <button type="button" class="btn-soft" id="refreshPrintersBtn">Refresh Printers</button>
+              <button type="button" class="btn-dark" id="savePrinterBtn">Save Printer</button>
+            </div>
+          </div>
         </div>
 
         <div id="printLogList" style="display: grid; gap: 10px;"></div>
@@ -281,6 +308,14 @@
               Save Settings
             </button>
           </form>
+
+          <div class="bento-card bento-sand" style="margin-top: 22px; padding: 16px;">
+            <div class="card-label">Cloud Database Link</div>
+            <p style="margin: 4px 0 12px; font-size: 12px; color: var(--ink-secondary);">
+              Update your Supabase Transaction Pooler URI if you change databases. Saved locally in Windows AppData.
+            </p>
+            <button type="button" class="btn-dark" id="openDbConfigBtn">Update Supabase Connection</button>
+          </div>
         </div>
       </section>
     </main>

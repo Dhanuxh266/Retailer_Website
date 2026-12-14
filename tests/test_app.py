@@ -333,6 +333,7 @@ class FreshMartTestCase(unittest.TestCase):
     def setUp(self) -> None:
         self.store = _InMemoryStore()
         db_module._INITIALIZED = False
+        os.environ["FRESHMART_LOCAL_ADMIN"] = "1"
         self.patch_db = patch.object(db_module, "get_connection", side_effect=lambda: _MockPgConn(self.store))
         self.patch_app = patch.object(app_module, "get_connection", side_effect=lambda: _MockPgConn(self.store))
         self.patch_db.start()
@@ -344,6 +345,7 @@ class FreshMartTestCase(unittest.TestCase):
         self.products = boot["products"]
 
     def tearDown(self) -> None:
+        os.environ.pop("FRESHMART_LOCAL_ADMIN", None)
         self.patch_db.stop()
         self.patch_app.stop()
 
@@ -490,6 +492,15 @@ class FreshMartTestCase(unittest.TestCase):
 
         self.assertEqual(vc.get("/favicon.ico").status_code, 204)
         self.assertEqual(vc.get("/api/does-not-exist").status_code, 404)
+
+        # Verify Admin website & APIs are completely blocked (404) on the public internet
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("FRESHMART_LOCAL_ADMIN", None)
+            self.assertEqual(vc.get("/admin").status_code, 404)
+            self.assertEqual(vc.get("/admin/").status_code, 404)
+            self.assertEqual(vc.get("/api/admin/bootstrap").status_code, 404)
+            self.assertEqual(vc.get("/api/admin/printers").status_code, 404)
+            self.assertEqual(vc.get("/").status_code, 200)
 
         health = self.client.get("/api/health").get_json()
         self.assertEqual(health["db_backend"], "supabase-postgres")

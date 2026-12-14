@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import queue
+import sys
 import threading
 import uuid
 from datetime import datetime, timezone
@@ -17,7 +18,9 @@ from flask import Flask, Response, jsonify, render_template, request, session, s
 
 load_dotenv()
 
+import db as db_module  # noqa: E402
 from db import db_transaction, get_connection, init_db, utc_now_iso  # noqa: E402
+import printer_service  # noqa: E402
 from security import (  # noqa: E402
     apply_security_headers,
     get_client_ip,
@@ -36,7 +39,12 @@ from security import (  # noqa: E402
 )
 
 IS_SERVERLESS = bool(os.environ.get("VERCEL") or os.environ.get("AWS_LAMBDA_FUNCTION_NAME"))
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+BASE_DIR = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+
+
+def is_local_admin_enabled() -> bool:
+    """Admin terminal is only exposed inside the local shopkeeper desktop app."""
+    return os.environ.get("FRESHMART_LOCAL_ADMIN") == "1"
 
 app = Flask(
     __name__,
@@ -64,7 +72,15 @@ def format_db_error(exc: Exception) -> str:
 
 @app.before_request
 def ensure_db_ready():
-    if request.path.startswith("/api/") and request.path != "/api/health":
+    if request.path == "/admin" or request.path.startswith("/admin/") or request.path.startswith("/api/admin/"):
+        if not is_local_admin_enabled():
+            if request.path.startswith("/api/"):
+                return jsonify({"error": "Not found."}), 404
+            return ("Not Found", 404)
+    if (
+        request.path.startswith("/api/")
+        and request.path not in ("/api/health", "/api/admin/connection", "/api/admin/printers")
+    ):
         init_db()
 
 
@@ -978,8 +994,10 @@ def admin_bootstrap():
             {
                 "pin_required": False,
                 "csrf_token": get_csrf_token(),
-                "realtime_mode": "poll" if IS_SERVERLESS else "sse",
+                "realtime_mode": "poll" if (IS_SERVERLESS or is_local_admin_enabled()) else "sse",
                 "db_backend": "supabase-postgres",
+                "desktop_mode": is_local_admin_enabled(),
+                "printer_config": printer_service.load_desktop_config() if is_local_admin_enabled() else None,
                 "settings": safe_settings,
                 "categories": list(CATEGORIES),
                 "orders": orders,
@@ -1103,6 +1121,121 @@ def admin_mark_printed(order_id: int):
             return jsonify({"error": "Order not found."}), 404
         broker.publish("admin", "order_updated", {"order": updated[0]})
         return jsonify({"order": updated[0]})
+
+
+@app.route("/api/admin/printers", methods=["GET"])
+def admin_list_printers():
+    cfg = printer_service.load_desktop_config()
+    info = printer_service.list_windows_printers()
+    return jsonify(
+        {
+            "default": info.get("default", ""),
+            "printers": info.get("printers", []),
+            "selected_printer": cfg.get("printer_name", ""),
+            "print_mode": cfg.get("print_mode", "native_silent"),
+            "error": info.get("error"),
+        }
+    )
+
+
+@app.route("/api/admin/printer/config", methods=["POST"])
+def admin_save_printer_config():
+    csrf_err = require_csrf_json()
+    if csrf_err:
+        return csrf_err
+
+    data = request.get_json(silent=True) or {}
+    printer_name = sanitize_text(data.get("printer_name"), 160)
+    print_mode = sanitize_text(data.get("print_mode"), 30)
+    if print_mode not in ("native_silent", "browser_dialog"):
+        print_mode = "native_silent"
+    saved = printer_service.save_desktop_config(
+        {"printer_name": printer_name, "print_mode": print_mode}
+    )
+    return jsonify({"printer_name": saved["printer_name"], "print_mode": saved["print_mode"]})
+
+
+@app.route("/api/admin/orders/<int:order_id>/print-native", methods=["POST"])
+def admin_print_native(order_id: int):
+    csrf_err = require_csrf_json()
+    if csrf_err:
+        return csrf_err
+
+    now = utc_now_iso()
+    cfg = printer_service.load_desktop_config()
+    with db_transaction() as conn:
+        settings_map = get_settings_map(conn)
+        if admin_pin_required(settings_map):
+            return jsonify({"error": "PIN required"}), 403
+        orders = fetch_orders_with_items(conn, "WHERE id = %s", (order_id,), limit=1)
+        if not orders:
+            return jsonify({"error": "Order not found."}), 404
+        order = orders[0]
+
+        try:
+            result = printer_service.print_receipt_native(
+                order,
+                public_settings(settings_map),
+                printer_name=cfg.get("printer_name", ""),
+            )
+        except Exception as exc:
+            return jsonify({"error": f"Printer error: {exc}"}), 400
+        conn.execute("UPDATE orders SET printed_at = %s, updated_at = %s WHERE id = %s", (now, now, order_id))
+        updated = fetch_orders_with_items(conn, "WHERE id = %s", (order_id,), limit=1)[0]
+        return jsonify({"order": updated, "printer": result.get("printer", "")})
+
+
+@app.route("/api/admin/printer/test", methods=["POST"])
+def admin_printer_test():
+    csrf_err = require_csrf_json()
+    if csrf_err:
+        return csrf_err
+
+    cfg = printer_service.load_desktop_config()
+    with db_transaction() as conn:
+        settings_map = get_settings_map(conn)
+        shop_pub = public_settings(settings_map)
+
+    sample = {
+        "order_code": "FM-TEST",
+        "customer_name": "Counter Test Bill",
+        "customer_phone": "9876543210",
+        "customer_address": shop_pub.get("shop_address", "Shop Counter"),
+        "special_note": "Printer service check",
+        "payment_method": "cod",
+        "subtotal_paise": 18000,
+        "discount_paise": 0,
+        "delivery_fee_paise": 0,
+        "total_paise": 18000,
+        "items": [{"quantity": 1, "product_name": "Honeycrisp Apples", "line_total_paise": 18000}],
+    }
+    try:
+        res = printer_service.print_receipt_native(sample, shop_pub, printer_name=cfg.get("printer_name", ""))
+        return jsonify({"ok": True, "printer": res.get("printer", "")})
+    except Exception as exc:
+        return jsonify({"error": f"Printer error: {exc}"}), 400
+
+
+@app.route("/api/admin/connection", methods=["POST"])
+def admin_update_connection():
+    csrf_err = require_csrf_json()
+    if csrf_err:
+        return csrf_err
+
+    data = request.get_json(silent=True) or {}
+    db_url = str(data.get("database_url") or "").strip()
+    if not db_url.startswith(("postgresql://", "postgres://")):
+        return jsonify({"error": "Enter a valid Supabase PostgreSQL URI (postgresql://...)."}), 400
+
+    os.environ["DATABASE_URL"] = db_url
+    db_module._INITIALIZED = False
+    try:
+        init_db(force=True)
+    except Exception as exc:
+        return jsonify({"error": format_db_error(exc)}), 503
+
+    printer_service.save_desktop_config({"database_url": db_url})
+    return jsonify({"ok": True})
 
 
 @app.route("/api/admin/products", methods=["POST"])
@@ -1355,7 +1488,7 @@ def display_data():
     conn = get_connection()
     try:
         snap = get_display_snapshot(conn)
-        snap["realtime_mode"] = "poll" if IS_SERVERLESS else "sse"
+        snap["realtime_mode"] = "poll" if (IS_SERVERLESS or is_local_admin_enabled()) else "sse"
         return jsonify(snap)
     finally:
         conn.close()

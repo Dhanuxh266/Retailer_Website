@@ -196,15 +196,39 @@
     return root;
   }
 
-  function enqueuePrint(order) {
-    state.printQueue.push(order);
+  function enqueuePrint(order, forceBrowser = false) {
+    state.printQueue.push({ order, forceBrowser });
     processPrintQueue();
   }
 
   async function processPrintQueue() {
     if (state.isPrinting || state.printQueue.length === 0) return;
     state.isPrinting = true;
-    const order = state.printQueue.shift();
+    const { order, forceBrowser } = state.printQueue.shift();
+
+    const useNative =
+      !forceBrowser &&
+      order.id &&
+      state.printerConfig &&
+      state.printerConfig.print_mode === "native_silent";
+
+    if (useNative) {
+      try {
+        const res = await apiFetch(`/api/admin/orders/${order.id}/print-native`, {
+          method: "POST",
+          body: "{}",
+        });
+        upsertOrder(res.order);
+        renderPrintLog();
+        renderOrders();
+        showToast(`Printed ${order.order_code} to ${res.printer || "Windows Printer"}`);
+        state.isPrinting = false;
+        if (state.printQueue.length > 0) setTimeout(processPrintQueue, 200);
+        return;
+      } catch (err) {
+        showToast(`${err.message} — opening browser print fallback`);
+      }
+    }
 
     const printRoot = document.getElementById("printReceiptRoot");
     printRoot.innerHTML = "";
@@ -779,10 +803,88 @@
     state.stream = es;
   }
 
+  async function loadPrinters() {
+    try {
+      const info = await apiFetch("/api/admin/printers");
+      const sel = document.getElementById("printerSelect");
+      const modeSel = document.getElementById("printModeSelect");
+      const hint = document.getElementById("printerStatusHint");
+      sel.innerHTML = "";
+      sel.appendChild(el("option", { value: "", text: `System Default (${info.default || "Auto"})` }));
+      (info.printers || []).forEach((name) => {
+        sel.appendChild(el("option", { value: name, text: name }));
+      });
+      sel.value = info.selected_printer || "";
+      modeSel.value = info.print_mode || "native_silent";
+      state.printerConfig = {
+        printer_name: sel.value,
+        print_mode: modeSel.value,
+      };
+      hint.textContent =
+        info.printers && info.printers.length
+          ? `${info.printers.length} Windows printer(s) detected • Default: ${info.default || "None"}`
+          : "No physical printer detected; Browser Print fallback ready.";
+    } catch {
+      /* ignore if endpoint unavailable */
+    }
+  }
+
+  function openDatabaseConfigModal(errMessage = "") {
+    const urlInput = el("input", {
+      class: "input",
+      type: "text",
+      placeholder: "postgresql://postgres.REF:PASSWORD@aws-0-REGION.pooler.supabase.com:6543/postgres",
+    });
+    const saveBtn = el("button", {
+      class: "btn-dark",
+      style: "width: 100%; padding: 12px;",
+      text: "Connect & Sync Orders",
+      onclick: async () => {
+        saveBtn.disabled = true;
+        saveBtn.textContent = "Connecting to Supabase...";
+        try {
+          await apiFetch("/api/admin/connection", {
+            method: "POST",
+            body: JSON.stringify({ database_url: urlInput.value.trim() }),
+          });
+          closeAdminModal();
+          showToast("Connected to Supabase database!");
+          await loadAdminBootstrap();
+        } catch (err) {
+          showToast(err.message);
+        } finally {
+          saveBtn.disabled = false;
+          saveBtn.textContent = "Connect & Sync Orders";
+        }
+      },
+    });
+    openModal(
+      el("div", { style: "display: flex; flex-direction: column; gap: 12px;" }, [
+        el("div", { style: "display: flex; justify-content: space-between; align-items: center;" }, [
+          el("h3", { class: "card-title", text: "Supabase Database Connection" }),
+          el("button", { class: "icon-square-btn", text: "×", onclick: closeAdminModal }),
+        ]),
+        errMessage
+          ? el("div", {
+              class: "bento-card bento-cream",
+              style: "padding: 10px 12px; font-size: 12px; color: #7a271a;",
+              text: errMessage,
+            })
+          : null,
+        el("div", { class: "field" }, [
+          el("label", { text: "Supabase Transaction Pooler URI (Port 6543)" }),
+          urlInput,
+        ]),
+        saveBtn,
+      ])
+    );
+  }
+
   async function loadAdminBootstrap() {
     const data = await apiFetch("/api/admin/bootstrap");
     state.csrfToken = data.csrf_token;
     state.realtimeMode = data.realtime_mode || "sse";
+    state.printerConfig = data.printer_config || state.printerConfig || { print_mode: "native_silent" };
     if (data.pin_required) {
       showPinUnlockModal();
       return;
@@ -797,6 +899,7 @@
     renderOrders();
     renderProducts();
     renderPrintLog();
+    loadPrinters();
     connectAdminStream();
   }
 
@@ -853,24 +956,55 @@
     });
 
     document.getElementById("testPrintBtn").addEventListener("click", () => {
-      enqueuePrint({
-        order_code: "FM-SAMPLE",
-        created_at: new Date().toISOString(),
-        customer_name: "Sample Customer",
-        customer_phone: "9876543210",
-        customer_address: "42 Maple Avenue",
-        special_note: "Please pack apples separately",
-        payment_method: "razorpay",
-        subtotal_paise: 30000,
-        discount_paise: 3000,
-        delivery_fee_paise: 0,
-        total_paise: 27000,
-        items: [
-          { product_name: "Honeycrisp Apples", unit: "1 kg", quantity: 1, line_total_paise: 18000 },
-          { product_name: "Free-Range Brown Eggs", unit: "6 pcs", quantity: 1, line_total_paise: 12000 },
-        ],
-      });
+      enqueuePrint(
+        {
+          order_code: "FM-SAMPLE",
+          created_at: new Date().toISOString(),
+          customer_name: "Sample Customer",
+          customer_phone: "9876543210",
+          customer_address: "42 Maple Avenue",
+          special_note: "Please pack apples separately",
+          payment_method: "razorpay",
+          subtotal_paise: 30000,
+          discount_paise: 3000,
+          delivery_fee_paise: 0,
+          total_paise: 27000,
+          items: [
+            { product_name: "Honeycrisp Apples", unit: "1 kg", quantity: 1, line_total_paise: 18000 },
+            { product_name: "Free-Range Brown Eggs", unit: "6 pcs", quantity: 1, line_total_paise: 12000 },
+          ],
+        },
+        true
+      );
     });
+
+    document.getElementById("refreshPrintersBtn").addEventListener("click", loadPrinters);
+    document.getElementById("savePrinterBtn").addEventListener("click", async () => {
+      try {
+        const res = await apiFetch("/api/admin/printer/config", {
+          method: "POST",
+          body: JSON.stringify({
+            printer_name: document.getElementById("printerSelect").value,
+            print_mode: document.getElementById("printModeSelect").value,
+          }),
+        });
+        state.printerConfig = res;
+        showToast("Printer settings saved!");
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+
+    document.getElementById("testNativePrintBtn").addEventListener("click", async () => {
+      try {
+        const res = await apiFetch("/api/admin/printer/test", { method: "POST", body: "{}" });
+        showToast(`Sent test bill to ${res.printer || "Windows Printer"}`);
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+
+    document.getElementById("openDbConfigBtn").addEventListener("click", () => openDatabaseConfigModal());
 
     document.getElementById("settingsForm").addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -904,6 +1038,7 @@
       await loadAdminBootstrap();
     } catch (err) {
       showToast(err.message);
+      openDatabaseConfigModal(err.message);
     }
   }
 

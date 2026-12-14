@@ -6,3 +6,5 @@ __pycache__/
 shop.db
 shop.db-shm
 shop.db-wal
+build/
+dist/
