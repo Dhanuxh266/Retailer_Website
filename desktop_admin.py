@@ -76,7 +76,7 @@ def _open_app_window(url: str) -> None:
 def main() -> None:
     _bootstrap_env()
     from app import app  # noqa: E402
-    from db import init_db  # noqa: E402
+    from db import close_pool, db_transaction, get_connection, init_db  # noqa: E402
 
     port = _find_free_port(5055)
     server = make_server("127.0.0.1", port, app, threaded=True)
@@ -88,7 +88,7 @@ def main() -> None:
 
     root = tk.Tk()
     root.title("FreshMart. Counter POS")
-    root.geometry("420x250")
+    root.geometry("420x305")
     root.resizable(False, False)
     root.configure(bg="#111214")
 
@@ -98,18 +98,17 @@ def main() -> None:
         font=("Segoe UI", 15, "bold"),
         fg="#FFFFFF",
         bg="#111214",
-    ).pack(pady=(18, 4))
+    ).pack(pady=(16, 4))
 
     status_var = tk.StringVar(value="Checking Supabase connection...")
-    status_lbl = tk.Label(
+    tk.Label(
         root,
         textvariable=status_var,
         font=("Segoe UI", 10),
         fg="#C4E16B",
         bg="#111214",
         wraplength=370,
-    )
-    status_lbl.pack(pady=(2, 12))
+    ).pack(pady=(2, 12))
 
     btn_style = {
         "font": ("Segoe UI", 10, "bold"),
@@ -117,8 +116,48 @@ def main() -> None:
         "padx": 14,
         "pady": 8,
         "cursor": "hand2",
-        "width": 28,
+        "width": 30,
     }
+
+    store_open_state = {"open": True}
+    store_btn_var = tk.StringVar(value="Shop Status: Checking...")
+    store_toggle_btn = tk.Button(
+        root,
+        textvariable=store_btn_var,
+        bg="#26282C",
+        fg="#FFFFFF",
+        **btn_style,
+    )
+    store_toggle_btn.pack(pady=4)
+
+    def refresh_store_btn_ui(is_open: bool) -> None:
+        store_open_state["open"] = is_open
+        if is_open:
+            store_btn_var.set("Shop OPEN (Click to Turn Off Orders)")
+            store_toggle_btn.configure(bg="#23472B", fg="#C4E16B")
+        else:
+            store_btn_var.set("Shop CLOSED (Click to Resume Orders)")
+            store_toggle_btn.configure(bg="#6B241E", fg="#FFD4CE")
+
+    def toggle_store_open() -> None:
+        next_open = not store_open_state["open"]
+        store_btn_var.set("Updating shop status...")
+
+        def worker() -> None:
+            try:
+                with db_transaction() as conn:
+                    conn.execute(
+                        "INSERT INTO settings (key, value) VALUES ('store_is_open', %s) "
+                        "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                        ("1" if next_open else "0",),
+                    )
+                root.after(0, lambda: refresh_store_btn_ui(next_open))
+            except Exception:
+                root.after(0, lambda: status_var.set("Failed to update shop status (check internet)"))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    store_toggle_btn.configure(command=toggle_store_open)
 
     tk.Button(
         root,
@@ -141,6 +180,7 @@ def main() -> None:
     def shutdown() -> None:
         try:
             server.shutdown()
+            close_pool()
         finally:
             root.destroy()
 
@@ -156,9 +196,21 @@ def main() -> None:
     def check_db_bg() -> None:
         try:
             init_db()
-            status_var.set(f"Online • Supabase Connected • Local port {port}")
+            conn = get_connection()
+            try:
+                row = conn.execute("SELECT value FROM settings WHERE key = 'store_is_open'").fetchone()
+                is_open = (row["value"] == "1") if row else True
+            finally:
+                conn.close()
+            root.after(0, lambda: (
+                status_var.set(f"Online • Supabase Connected • Local port {port}"),
+                refresh_store_btn_ui(is_open),
+            ))
         except Exception:
-            status_var.set(f"Local port {port} • Enter Supabase URL in Admin window")
+            root.after(0, lambda: (
+                status_var.set(f"Local port {port} • Enter Supabase URL in Admin window"),
+                store_btn_var.set("Shop Status: Offline"),
+            ))
 
     threading.Thread(target=check_db_bg, daemon=True).start()
     root.after(450, lambda: _open_app_window(admin_url))

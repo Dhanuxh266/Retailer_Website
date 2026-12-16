@@ -676,7 +676,15 @@
 
   function renderSettingsForm() {
     const s = state.settings;
+    const isOpen = s.store_is_open !== false;
     document.getElementById("adminBrandName").textContent = s.shop_name || "FreshMart.";
+    document.getElementById("storeOpenSwitch").classList.toggle("on", isOpen);
+    document.getElementById("storeOpenLabel").textContent = isOpen ? "Shop Open" : "Shop Closed";
+    const pill = document.getElementById("storeOpenPill");
+    if (pill) {
+      pill.style.background = isOpen ? "#e3f2d6" : "#fbe3df";
+      pill.style.color = isOpen ? "#1f5e28" : "#9e2a1b";
+    }
     document.getElementById("autoPrintSwitch").classList.toggle("on", Boolean(s.auto_print_enabled));
     document.getElementById("soundSwitch").classList.toggle("on", Boolean(s.sound_enabled));
 
@@ -687,6 +695,7 @@
     document.getElementById("setGst").value = s.gst_number || "";
     document.getElementById("setDeliveryFee").value = String(Math.round((s.delivery_fee_paise || 0) / 100));
     document.getElementById("setFreeThreshold").value = String(Math.round((s.free_delivery_threshold_paise || 0) / 100));
+    document.getElementById("setClosedMessage").value = s.store_closed_message || "";
     document.getElementById("setRzpId").value = s.razorpay_key_id_raw || "";
     document.getElementById("setRzpSecret").value = s.has_razorpay_keys ? "••••" : "";
 
@@ -926,6 +935,22 @@
     document.getElementById("addProductModalBtn").addEventListener("click", () => openProductModal(null));
     document.getElementById("refreshAdminBtn").addEventListener("click", loadAdminBootstrap);
 
+    document.getElementById("storeOpenSwitch").addEventListener("click", async () => {
+      const currentlyOpen = state.settings.store_is_open !== false;
+      const next = !currentlyOpen;
+      try {
+        const res = await apiFetch("/api/admin/settings", {
+          method: "PATCH",
+          body: JSON.stringify({ store_is_open: next }),
+        });
+        state.settings = res.settings;
+        renderSettingsForm();
+        showToast(next ? "Shop is NOW OPEN — accepting customer orders" : "Shop is NOW CLOSED — customer orders paused");
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+
     document.getElementById("autoPrintSwitch").addEventListener("click", async () => {
       const next = !state.settings.auto_print_enabled;
       const res = await apiFetch("/api/admin/settings", {
@@ -1020,6 +1045,7 @@
             gst_number: document.getElementById("setGst").value,
             delivery_fee_rupees: parseFloat(document.getElementById("setDeliveryFee").value || "0"),
             free_delivery_threshold_rupees: parseFloat(document.getElementById("setFreeThreshold").value || "0"),
+            store_closed_message: document.getElementById("setClosedMessage").value,
             razorpay_key_id: document.getElementById("setRzpId").value,
             razorpay_key_secret: document.getElementById("setRzpSecret").value,
             admin_pin_enabled: pinOn,

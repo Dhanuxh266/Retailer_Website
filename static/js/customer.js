@@ -200,6 +200,20 @@
       state.settings.free_delivery_threshold_paise
     )}`;
 
+    const shopOpen = state.settings.store_is_open !== false;
+    const banner = document.getElementById("storeClosedBanner");
+    if (banner) {
+      banner.style.display = shopOpen ? "none" : "block";
+      document.getElementById("storeClosedMsg").textContent =
+        state.settings.store_closed_message || "We are currently closed for the night. Please check back in the morning!";
+    }
+    const statusDot = document.getElementById("storeStatusDot");
+    const statusTxt = document.getElementById("storeStatusText");
+    if (statusDot && statusTxt) {
+      statusDot.style.background = shopOpen ? "var(--accent-success)" : "var(--accent-danger)";
+      statusTxt.textContent = shopOpen ? "Live Stock" : "Shop Closed";
+    }
+
     const cust = state.customer;
     const greeting = cust && cust.name ? `Hello, ${cust.name.split(" ")[0]}` : "Hello, Fresh Today";
     document.getElementById("greetingTitle").textContent = greeting;
@@ -411,8 +425,11 @@
         }),
       ]);
 
+      const shopOpen = state.settings.store_is_open !== false;
       let actionNode;
-      if (outOfStock) {
+      if (!shopOpen) {
+        actionNode = el("button", { class: "btn-soft", disabled: true, text: "Closed" });
+      } else if (outOfStock) {
         actionNode = el("button", { class: "btn-soft", disabled: true, text: "Sold Out" });
       } else if (qty > 0) {
         actionNode = el("div", { class: "qty-stepper" }, [
@@ -673,10 +690,12 @@
       subtotal > 0 && deliveryFee === 0 ? "FREE" : fmtMoney(deliveryFee);
     document.getElementById("sumTotal").textContent = fmtMoney(total);
 
+    const shopOpen = state.settings.store_is_open !== false;
     const placeBtn = document.getElementById("placeOrderBtn");
-    placeBtn.disabled = items.length === 0;
-    placeBtn.textContent =
-      items.length === 0
+    placeBtn.disabled = items.length === 0 || !shopOpen;
+    placeBtn.textContent = !shopOpen
+      ? "Shop Currently Closed — Orders Paused"
+      : items.length === 0
         ? "Basket is Empty"
         : state.paymentMethod === "razorpay"
           ? `Pay ${fmtMoney(total)} via Razorpay`

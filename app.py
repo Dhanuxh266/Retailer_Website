@@ -80,6 +80,7 @@ def ensure_db_ready():
     if (
         request.path.startswith("/api/")
         and request.path not in ("/api/health", "/api/admin/connection", "/api/admin/printers")
+        and not db_module._INITIALIZED
     ):
         init_db()
 
@@ -171,6 +172,11 @@ def public_settings(settings_map: dict[str, str]) -> dict[str, Any]:
         "currency_symbol": settings_map.get("currency_symbol", "₹"),
         "delivery_fee_paise": int(settings_map.get("delivery_fee_paise", "2500") or 0),
         "free_delivery_threshold_paise": int(settings_map.get("free_delivery_threshold_paise", "49900") or 0),
+        "store_is_open": settings_map.get("store_is_open", "1") == "1",
+        "store_closed_message": settings_map.get(
+            "store_closed_message",
+            "We are currently closed for the night. Please check back in the morning!",
+        ),
         "razorpay_mode": "live" if (rzp_id and rzp_secret) else "demo",
         "razorpay_key_id": rzp_id if (rzp_id and rzp_secret) else "",
     }
@@ -674,6 +680,9 @@ def checkout_order():
     try:
         with db_transaction() as conn:
             settings_map = get_settings_map(conn)
+            if settings_map.get("store_is_open", "1") != "1":
+                closed_msg = settings_map.get("store_closed_message") or "Shop is currently closed and not accepting orders."
+                return jsonify({"error": closed_msg}), 403
             cust = conn.execute("SELECT * FROM customers WHERE phone = %s", (customer_phone,)).fetchone()
             if not cust:
                 conn.execute(
@@ -734,17 +743,20 @@ def checkout_order():
             if payment_method == "razorpay":
                 if razorpay_key_id and razorpay_key_secret:
                     razorpay_mode = "live"
-                    resp = requests.post(
-                        "https://api.razorpay.com/v1/orders",
-                        auth=(razorpay_key_id, razorpay_key_secret),
-                        json={
-                            "amount": max(100, total_paise),
-                            "currency": "INR",
-                            "receipt": order_code,
-                            "notes": {"customer_phone": customer_phone, "order_code": order_code},
-                        },
-                        timeout=10,
-                    )
+                    try:
+                        resp = requests.post(
+                            "https://api.razorpay.com/v1/orders",
+                            auth=(razorpay_key_id, razorpay_key_secret),
+                            json={
+                                "amount": max(100, total_paise),
+                                "currency": "INR",
+                                "receipt": order_code,
+                                "notes": {"customer_phone": customer_phone, "order_code": order_code},
+                            },
+                            timeout=10,
+                        )
+                    except requests.RequestException:
+                        return jsonify({"error": "Could not reach Razorpay gateway. Please try again or use COD."}), 502
                     if resp.status_code >= 400:
                         return jsonify({"error": "Could not initiate Razorpay order. Check merchant keys or try COD."}), 502
                     razorpay_order_id = resp.json().get("id", "")
@@ -973,10 +985,6 @@ def admin_bootstrap():
             serialize_product(r)
             for r in conn.execute("SELECT * FROM products ORDER BY id DESC").fetchall()
         ]
-        customers_count = conn.execute("SELECT COUNT(*) AS cnt FROM customers").fetchone()["cnt"]
-        reward_ready_count = conn.execute(
-            "SELECT COUNT(*) AS cnt FROM customers WHERE reward_available = 1"
-        ).fetchone()["cnt"]
 
         safe_settings = {
             **public_settings(settings_map),
@@ -1002,10 +1010,6 @@ def admin_bootstrap():
                 "categories": list(CATEGORIES),
                 "orders": orders,
                 "products": products,
-                "stats": {
-                    "customers_count": customers_count,
-                    "reward_ready_count": reward_ready_count,
-                },
             }
         )
     finally:
@@ -1228,6 +1232,7 @@ def admin_update_connection():
         return jsonify({"error": "Enter a valid Supabase PostgreSQL URI (postgresql://...)."}), 400
 
     os.environ["DATABASE_URL"] = db_url
+    db_module.close_pool()
     db_module._INITIALIZED = False
     try:
         init_db(force=True)
@@ -1409,13 +1414,14 @@ def admin_update_settings():
             ("shop_phone", 30),
             ("gst_number", 30),
             ("currency_symbol", 5),
+            ("store_closed_message", 200),
         ):
             if key in data:
                 val = sanitize_text(data[key], max_len)
-                if val or key in ("shop_tagline", "gst_number"):
+                if val or key in ("shop_tagline", "gst_number", "store_closed_message"):
                     updates[key] = val
 
-        for bool_key in ("auto_print_enabled", "sound_enabled"):
+        for bool_key in ("auto_print_enabled", "sound_enabled", "store_is_open"):
             if bool_key in data:
                 updates[bool_key] = "1" if data[bool_key] else "0"
 
@@ -1451,10 +1457,10 @@ def admin_update_settings():
                 elif not settings_map.get("admin_pin_hash"):
                     return jsonify({"error": "Please enter a PIN (4+ digits) to enable PIN lock."}), 400
 
-        for k, v in updates.items():
-            conn.execute(
+        if updates:
+            conn.executemany(
                 "INSERT INTO settings (key, value) VALUES (%s, %s) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                (k, v),
+                list(updates.items()),
             )
 
         new_map = get_settings_map(conn)

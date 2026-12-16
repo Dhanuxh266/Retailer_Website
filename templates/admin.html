@@ -86,6 +86,11 @@
         </div>
 
         <div class="header-actions" style="flex-wrap: wrap;">
+          <div class="bento-stone" id="storeOpenPill" style="display: inline-flex; align-items: center; gap: 10px; padding: 7px 14px; border-radius: 14px;">
+            <span id="storeOpenLabel" style="font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase;">Shop Open</span>
+            <button type="button" class="ios-switch on" id="storeOpenSwitch" role="switch" aria-checked="true"></button>
+          </div>
+
           <div class="bento-stone" style="display: inline-flex; align-items: center; gap: 10px; padding: 7px 14px; border-radius: 14px;">
             <span style="font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase;">Auto-Print Bill</span>
             <button type="button" class="ios-switch on" id="autoPrintSwitch" role="switch" aria-checked="true"></button>
@@ -271,6 +276,11 @@
                 <label for="setFreeThreshold">Free Delivery Above (₹)</label>
                 <input class="input" id="setFreeThreshold" type="number" min="0" step="1" />
               </div>
+            </div>
+
+            <div class="field">
+              <label for="setClosedMessage">Closed Notice Message (Shown When Shop Switch is OFF)</label>
+              <input class="input" id="setClosedMessage" type="text" maxlength="200" placeholder="We are currently closed for the night. Please check back in the morning!" />
             </div>
 
             <div class="bento-card bento-cream" style="padding: 16px;">

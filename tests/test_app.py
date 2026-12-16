@@ -66,6 +66,14 @@ class _MockPgConn:
     def execute(self, sql: str, params: tuple = ()) -> _MockCursor:
         norm = " ".join(sql.split())
 
+        if norm.startswith("SELECT to_regclass('public.settings')"):
+            has = "settings" if self.store.settings else None
+            has_p = "products" if self.store.products else None
+            return _MockCursor([{"s": has, "p": has_p}])
+
+        if norm.startswith("SELECT 1 AS ok FROM settings WHERE key = 'store_is_open'"):
+            return _MockCursor([{"ok": 1}] if "store_is_open" in self.store.settings else [])
+
         if norm.startswith("SELECT COUNT(*) AS cnt FROM products"):
             return _MockCursor([{"cnt": len(self.store.products)}])
 
@@ -333,6 +341,8 @@ class FreshMartTestCase(unittest.TestCase):
     def setUp(self) -> None:
         self.store = _InMemoryStore()
         db_module._INITIALIZED = False
+        db_module.DEFAULT_SETTINGS["razorpay_key_id"] = ""
+        db_module.DEFAULT_SETTINGS["razorpay_key_secret"] = ""
         os.environ["FRESHMART_LOCAL_ADMIN"] = "1"
         self.patch_db = patch.object(db_module, "get_connection", side_effect=lambda: _MockPgConn(self.store))
         self.patch_app = patch.object(app_module, "get_connection", side_effect=lambda: _MockPgConn(self.store))
@@ -510,6 +520,58 @@ class FreshMartTestCase(unittest.TestCase):
             with open(fname, "r", encoding="utf-8") as fh:
                 content = fh.read()
                 self.assertIsNone(re.search(r"\bsqlite3\b", content), f"sqlite3 found in {fname}")
+
+    def test_store_open_closed_switch(self) -> None:
+        apple = self.products[0]
+        # Turn shop OFF
+        off_resp = self.client.patch(
+            "/api/admin/settings",
+            headers=self.headers(),
+            json={"store_is_open": False, "store_closed_message": "Closed from 10 PM to 7 AM"},
+        )
+        self.assertEqual(off_resp.status_code, 200)
+        self.assertFalse(off_resp.get_json()["settings"]["store_is_open"])
+
+        # Customer checkout must be rejected with 403
+        blocked = self.client.post(
+            "/api/orders/checkout",
+            headers=self.headers(),
+            json={
+                "customer_name": "Night Shopper",
+                "customer_phone": "9876543210",
+                "customer_address": "12 Oak St",
+                "payment_method": "cod",
+                "items": [{"product_id": apple["id"], "quantity": 1}],
+            },
+        )
+        self.assertEqual(blocked.status_code, 403)
+        self.assertIn("Closed from 10 PM to 7 AM", blocked.get_json()["error"])
+
+        # Storefront & Display reflect closed state
+        self.assertFalse(self.client.get("/api/store/bootstrap").get_json()["settings"]["store_is_open"])
+        self.assertFalse(self.client.get("/api/display/data").get_json()["shop"]["store_is_open"])
+
+        # Turn shop back ON
+        on_resp = self.client.patch(
+            "/api/admin/settings",
+            headers=self.headers(),
+            json={"store_is_open": True},
+        )
+        self.assertEqual(on_resp.status_code, 200)
+        self.assertTrue(on_resp.get_json()["settings"]["store_is_open"])
+
+        ok_order = self.client.post(
+            "/api/orders/checkout",
+            headers=self.headers(),
+            json={
+                "customer_name": "Morning Shopper",
+                "customer_phone": "9876543210",
+                "customer_address": "12 Oak St",
+                "payment_method": "cod",
+                "items": [{"product_id": apple["id"], "quantity": 1}],
+            },
+        )
+        self.assertEqual(ok_order.status_code, 200)
 
 
 if __name__ == "__main__":

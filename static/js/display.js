@@ -31,6 +31,14 @@
     const ticker = document.getElementById("liveOrderTicker");
     ticker.innerHTML = "";
     const orders = snap.live_orders || [];
+    if (snap.shop && snap.shop.store_is_open === false) {
+      ticker.appendChild(
+        el("span", {
+          style: "padding: 9px 14px; border-radius: 999px; background: rgba(217,74,56,0.28); color: #ffb4a2; font-size: 13px; font-weight: 700;",
+          text: "SHOP CLOSED — ORDERS PAUSED",
+        })
+      );
+    }
     if (orders.length === 0) {
       ticker.appendChild(
         el("span", { style: "color: var(--ink-on-dark-muted); font-size: 13px;", text: "Counter ready for new orders!" })

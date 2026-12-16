@@ -1,8 +1,9 @@
-"""Supabase PostgreSQL database layer using psycopg v3."""
+"""Supabase PostgreSQL database layer using psycopg v3 with lightweight connection pooling."""
 
 from __future__ import annotations
 
 import os
+import queue
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Any, Iterable, Iterator
@@ -30,51 +31,139 @@ def utc_now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+_POOL_MAX = 4
+_POOL: queue.LifoQueue[psycopg.Connection[Any]] = queue.LifoQueue(maxsize=_POOL_MAX)
+_POOL_URL: str = ""
+
+
+def close_pool() -> None:
+    """Drain and close any cached pooled PostgreSQL connections."""
+    while True:
+        try:
+            raw = _POOL.get_nowait()
+        except queue.Empty:
+            break
+        try:
+            raw.close()
+        except Exception:
+            pass
+
+
+def _open_raw_connection(db_url: str) -> psycopg.Connection[Any]:
+    return psycopg.connect(
+        db_url,
+        row_factory=dict_row,
+        connect_timeout=6,
+        prepare_threshold=None,
+    )
+
+
+def _acquire_raw_connection() -> psycopg.Connection[Any]:
+    global _POOL_URL
+    db_url = get_database_url()
+    if _POOL_URL and _POOL_URL != db_url:
+        close_pool()
+    _POOL_URL = db_url
+
+    while True:
+        try:
+            raw = _POOL.get_nowait()
+        except queue.Empty:
+            return _open_raw_connection(db_url)
+        try:
+            if raw.closed or raw.broken:
+                try:
+                    raw.close()
+                except Exception:
+                    pass
+                continue
+            # Ensure clean transaction state without an extra round-trip
+            if raw.info.transaction_status != psycopg.pq.TransactionStatus.IDLE:
+                raw.rollback()
+            return raw
+        except Exception:
+            try:
+                raw.close()
+            except Exception:
+                pass
+
+
+def _release_raw_connection(raw: psycopg.Connection[Any], discard: bool = False) -> None:
+    if discard or raw.closed or raw.broken:
+        try:
+            raw.close()
+        except Exception:
+            pass
+        return
+    try:
+        if raw.info.transaction_status != psycopg.pq.TransactionStatus.IDLE:
+            raw.rollback()
+        _POOL.put_nowait(raw)
+    except Exception:
+        try:
+            raw.close()
+        except Exception:
+            pass
+
+
 class PostgresConnection:
-    """Thin wrapper over psycopg v3 connection for uniform transaction & insert helpers."""
+    """Thin wrapper over a pooled psycopg v3 connection."""
 
     def __init__(self, conn: psycopg.Connection[Any]) -> None:
         self._conn = conn
+        self._broken = False
 
     def execute(self, sql: str, params: tuple[Any, ...] = ()) -> psycopg.Cursor[Any]:
-        return self._conn.execute(sql, params)
+        try:
+            return self._conn.execute(sql, params)
+        except (psycopg.OperationalError, psycopg.InterfaceError):
+            self._broken = True
+            raise
 
     def executemany(self, sql: str, seq_of_params: Iterable[tuple[Any, ...]]) -> None:
-        with self._conn.cursor() as cur:
-            cur.executemany(sql, list(seq_of_params))
+        try:
+            with self._conn.cursor() as cur:
+                cur.executemany(sql, list(seq_of_params))
+        except (psycopg.OperationalError, psycopg.InterfaceError):
+            self._broken = True
+            raise
 
     def insert_returning_id(self, sql: str, params: tuple[Any, ...] = ()) -> int:
         stmt = sql.rstrip().rstrip(";")
         if "RETURNING" not in stmt.upper():
             stmt += " RETURNING id"
-        row = self._conn.execute(stmt, params).fetchone()
+        row = self.execute(stmt, params).fetchone()
         return int(row["id"])
 
     def executescript(self, sql: str) -> None:
-        statements = [s.strip() for s in sql.split(";") if s.strip()]
-        for stmt in statements:
-            self._conn.execute(stmt)
+        # Execute entire DDL script in one round-trip when supported, else per statement
+        try:
+            self._conn.execute(sql)
+        except (psycopg.OperationalError, psycopg.InterfaceError):
+            self._broken = True
+            raise
+        except psycopg.Error:
+            self._conn.rollback()
+            statements = [s.strip() for s in sql.split(";") if s.strip()]
+            for stmt in statements:
+                self._conn.execute(stmt)
 
     def commit(self) -> None:
         self._conn.commit()
 
     def rollback(self) -> None:
-        self._conn.rollback()
+        try:
+            self._conn.rollback()
+        except Exception:
+            self._broken = True
 
     def close(self) -> None:
-        self._conn.close()
+        _release_raw_connection(self._conn, discard=self._broken)
 
 
 def get_connection() -> PostgresConnection:
-    """Create a PostgreSQL connection compatible with Supabase Transaction Pooler (PgBouncer)."""
-    db_url = get_database_url()
-    conn = psycopg.connect(
-        db_url,
-        row_factory=dict_row,
-        connect_timeout=10,
-        prepare_threshold=None,
-    )
-    return PostgresConnection(conn)
+    """Acquire a warm pooled PostgreSQL connection (reconnects automatically if stale)."""
+    return PostgresConnection(_acquire_raw_connection())
 
 
 @contextmanager
@@ -195,6 +284,8 @@ DEFAULT_SETTINGS = {
     "free_delivery_threshold_paise": "49900",
     "auto_print_enabled": "1",
     "sound_enabled": "1",
+    "store_is_open": "1",
+    "store_closed_message": "We are currently closed for the night. Please check back in the morning!",
     "razorpay_key_id": os.environ.get("RAZORPAY_KEY_ID", ""),
     "razorpay_key_secret": os.environ.get("RAZORPAY_KEY_SECRET", ""),
     "admin_pin_enabled": "0",
@@ -205,13 +296,33 @@ _INITIALIZED = False
 
 
 def init_db(force: bool = False) -> None:
-    """Create tables and populate default products and settings if empty."""
+    """Fast schema check + one-time seed so cold starts don't waste 25+ round-trips."""
     global _INITIALIZED
     if _INITIALIZED and not force:
         return
 
     now = utc_now_iso()
     with db_transaction() as conn:
+        # Fast-path check (1 round-trip instead of 28) if schema & seed already exist
+        if not force:
+            reg = conn.execute(
+                "SELECT to_regclass('public.settings') AS s, to_regclass('public.products') AS p"
+            ).fetchone()
+            if reg and reg.get("s") and reg.get("p"):
+                # Ensure any newly added default keys (e.g. store_is_open) exist in 1 batch
+                has_open = conn.execute(
+                    "SELECT 1 AS ok FROM settings WHERE key = 'store_is_open'"
+                ).fetchone()
+                if has_open:
+                    _INITIALIZED = True
+                    return
+                conn.executemany(
+                    "INSERT INTO settings (key, value) VALUES (%s, %s) ON CONFLICT (key) DO NOTHING",
+                    list(DEFAULT_SETTINGS.items()),
+                )
+                _INITIALIZED = True
+                return
+
         conn.executescript(SCHEMA_SQL)
 
         existing_products = conn.execute("SELECT COUNT(*) AS cnt FROM products").fetchone()["cnt"]
@@ -225,10 +336,9 @@ def init_db(force: bool = False) -> None:
                 [(*row, now, now) for row in SEED_PRODUCTS],
             )
 
-        for key, value in DEFAULT_SETTINGS.items():
-            conn.execute(
-                "INSERT INTO settings (key, value) VALUES (%s, %s) ON CONFLICT (key) DO NOTHING",
-                (key, value),
-            )
+        conn.executemany(
+            "INSERT INTO settings (key, value) VALUES (%s, %s) ON CONFLICT (key) DO NOTHING",
+            list(DEFAULT_SETTINGS.items()),
+        )
 
     _INITIALIZED = True
